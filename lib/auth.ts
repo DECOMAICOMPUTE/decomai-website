@@ -7,7 +7,8 @@ import { APIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import { nextCookies } from "better-auth/next-js";
 import { Pool } from "pg";
-import { approvalRequired, cleanProfile } from "@/lib/accounts";
+import { randomBytes } from "node:crypto";
+import { accountsEnabled, approvalRequired, cleanProfile } from "@/lib/accounts";
 import { sendMail } from "@/lib/mail";
 import { site } from "@/lib/site";
 
@@ -15,7 +16,11 @@ import { site } from "@/lib/site";
 // in our own database: Postgres in production (DATABASE_URL), a local SQLite
 // file otherwise. Passwords are hashed with scrypt; sessions are httpOnly cookies.
 
+// While accounts are off, nothing is written to disk and no secret is needed:
+// an in-memory database and a throwaway secret keep this module loadable on
+// read-only hosting, and every account route answers 404 anyway.
 function database() {
+  if (!accountsEnabled) return new DatabaseSync(":memory:");
   if (process.env.DATABASE_URL) return new Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
   const dir = join(process.cwd(), ".data");
   mkdirSync(dir, { recursive: true });
@@ -32,7 +37,7 @@ const baseURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 const options = {
   appName: site.name,
   baseURL,
-  secret: process.env.BETTER_AUTH_SECRET,
+  secret: accountsEnabled ? process.env.BETTER_AUTH_SECRET : randomBytes(32).toString("hex"),
   trustedOrigins: [baseURL, ...(process.env.AUTH_TRUSTED_ORIGINS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean)],
   database: database(),
   telemetry: { enabled: false },
